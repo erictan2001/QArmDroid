@@ -217,8 +217,11 @@ if ($ForceRebuild -or -not (Test-Path $pcFile)) {
         $iniContent = "[binaries]`nrust_ld = '$iniLink'`n"
         [System.IO.File]::WriteAllText($rustIni, $iniContent, [System.Text.Encoding]::ASCII)
 
-        Write-Host "  Configuring rutabaga_gfx_ffi with Meson..." -ForegroundColor Cyan
-        Invoke-Meson setup build-ffi -Dffi=true --prefix="$Prefix" --native-file="$rustIni"
+        Write-Host "  Configuring rutabaga_gfx_ffi with Meson (release, static CRT)..." -ForegroundColor Cyan
+        # Use release + static MSVC CRT (mt + crt-static) so rutabaga_gfx_ffi.dll
+        # has zero Debug CRT (VCRUNTIME140D/ucrtbased) and zero VCRUNTIME140.dll
+        # redistributable dependencies on clean Windows 11 ARM64 installations.
+        Invoke-Meson setup build-ffi --buildtype=release -Db_ndebug=true -Db_vscrt=mt "-Drust_args=-Ctarget-feature=+crt-static" -Dffi=true --prefix="$Prefix" --native-file="$rustIni"
         Write-Host "  Installing rutabaga_gfx_ffi with Ninja..." -ForegroundColor Cyan
         Invoke-Ninja -C build-ffi install
     } finally {
@@ -231,8 +234,18 @@ if ($ForceRebuild -or -not (Test-Path $pcFile)) {
 # Ensure MinGW/LLD compatible import library aliases exist in rutabaga-prefix\lib
 $libDir = Join-Path $Prefix "lib"
 $binDll = Join-Path $Prefix "bin\rutabaga_gfx_ffi.dll"
-if ((Test-Path $binDll) -and -not (Test-Path (Join-Path $libDir "rutabaga_gfx_ffi.dll"))) {
+if (Test-Path $binDll) {
     Copy-Item $binDll (Join-Path $libDir "rutabaga_gfx_ffi.dll") -Force
+    $verifyPe = Join-Path $RepoRoot "tools\verify_pe_deps.py"
+    if (Test-Path $verifyPe) {
+        $pyCheck = Get-Command python -ErrorAction SilentlyContinue
+        if ($pyCheck) {
+            & $pyCheck.Source $verifyPe (Join-Path $Prefix "bin") "rutabaga_gfx_ffi.dll"
+            if ($LASTEXITCODE -ne 0) {
+                throw "rutabaga_gfx_ffi.dll failed PE dependency verification (Debug CRT or unbundled runtime dependency detected)"
+            }
+        }
+    }
 }
 
 $libCandidates = @(

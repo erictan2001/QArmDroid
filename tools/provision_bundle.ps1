@@ -125,6 +125,18 @@ $imageInputs = @("kernel","initrd.img","boot.img","init_boot.img","vendor_boot.i
 $qemuSrcExe = Join-Path $qemuSrc "qemu-system-aarch64.exe"
 $qemuDstExe = Join-Path $qemuDst "qemu-system-aarch64.exe"
 $needSync = $Force -or -not (Test-Path $qemuDstExe) -or ((Test-Path $qemuSrcExe) -and ((Get-Item $qemuSrcExe).LastWriteTime -gt (Get-Item $qemuDstExe).LastWriteTime))
+if (-not $needSync -and (Test-Path $qemuSrc)) {
+    foreach ($srcDll in (Get-ChildItem $qemuSrc -Filter "*.dll" -ErrorAction SilentlyContinue)) {
+        $dstDll = Join-Path $qemuDst $srcDll.Name
+        if (-not (Test-Path $dstDll)) {
+            $needSync = $true; break
+        }
+        $dstItem = Get-Item $dstDll
+        if (($srcDll.Length -ne $dstItem.Length) -or ($srcDll.LastWriteTime -gt $dstItem.LastWriteTime)) {
+            $needSync = $true; break
+        }
+    }
+}
 
 if ($needSync) {
     Emit-Progress 18 "Copying QEMU binary"

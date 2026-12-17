@@ -348,6 +348,26 @@ if (-not $allOk) {
     exit 1
 }
 
+# Verify QEMU + rutabaga_gfx_ffi transitive PE DLL imports (blocks Debug CRT / unbundled DLLs)
+$verifyPe = Join-Path $RepoRoot "tools\verify_pe_deps.py"
+if (Test-Path $verifyPe) {
+    $pyExe = Join-Path $ResDir "python\python.exe"
+    if (-not (Test-Path $pyExe)) {
+        $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+        if ($pyCmd) { $pyExe = $pyCmd.Source }
+    }
+    if ($pyExe -and (Test-Path $pyExe)) {
+        $roots = @("qemu-system-aarch64.exe")
+        if (Test-Path (Join-Path $ResDir "qemu\rutabaga_gfx_ffi.dll")) { $roots += "rutabaga_gfx_ffi.dll" }
+        if (Test-Path (Join-Path $ResDir "qemu\qemu-img.exe")) { $roots += "qemu-img.exe" }
+        & $pyExe $verifyPe (Join-Path $ResDir "qemu") @roots
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Staged QEMU binaries failed PE dependency verification! See missing/forbidden DLL imports above."
+            exit 1
+        }
+    }
+}
+
 Write-Host ""
 Write-Host "== resources staged summary ==" -ForegroundColor Green
 $total = 0
