@@ -306,7 +306,7 @@ if ($ForceRebuild -or -not (Test-Path $buildNinja)) {
 export MSYSTEM=CLANGARM64
 export PKG_CONFIG_PATH="$msysPkg":`$PKG_CONFIG_PATH
 cd "$msysQemu"
-./configure --target-list=aarch64-softmmu --without-default-features --enable-tcg --enable-whpx --enable-sdl --enable-slirp --enable-rutabaga-gfx --enable-vnc --enable-pixman
+./configure --target-list=aarch64-softmmu --without-default-features --disable-werror --enable-tcg --enable-whpx --enable-sdl --enable-slirp --enable-rutabaga-gfx --enable-vnc --enable-pixman
 "@
             & $bashExe -lc $cfgScript
         } else {
@@ -315,6 +315,7 @@ cd "$msysQemu"
                 "./configure",
                 "--target-list=aarch64-softmmu",
                 "--without-default-features",
+                "--disable-werror",
                 "--enable-tcg",
                 "--enable-whpx",
                 "--enable-sdl",
@@ -363,12 +364,7 @@ try {
 
     Invoke-Ninja -C build qemu-system-aarch64.exe
 } catch {
-    Write-Host "=== QEMU ninja build failed ===" -ForegroundColor Red
-    $mesonLog = Join-Path $BuildDir "meson-logs\meson-log.txt"
-    if (Test-Path $mesonLog) {
-        Write-Host "--- Last 100 lines of $mesonLog ---" -ForegroundColor Yellow
-        Get-Content $mesonLog -Tail 100
-    }
+    Write-Host "=== QEMU ninja build failed (see compiler/linker errors above) ===" -ForegroundColor Red
     throw
 } finally {
     Pop-Location
