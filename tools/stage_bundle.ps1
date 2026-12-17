@@ -291,10 +291,30 @@ if (-not $NoQemu) {
         Get-ChildItem $QemuBuild -Filter "*.dll" | Copy-Item -Destination $qemuDst -Force
     }
 
-    # Pixman, zstd, SDL2, libslirp, glib runtime DLLs from MSYS2
-    foreach ($dll in @("libpixman-1-0.dll","libzstd-1.dll","SDL2.dll","libslirp-0.dll","zlib1.dll","libfdt-1.dll","libglib-2.0-0.dll","libwinpthread-1.dll","libintl-8.dll","libiconv-2.dll","libpcre2-8-0.dll")) {
+    # Pixman, zstd, SDL2, libslirp, glib, zlib runtime DLLs from MSYS2
+    foreach ($dll in @("libpixman-1-0.dll","libzstd-1.dll","SDL2.dll","libslirp-0.dll","zlib1.dll","libz-1.dll","libfdt-1.dll","libglib-2.0-0.dll","libwinpthread-1.dll","libintl-8.dll","libiconv-2.dll","libpcre2-8-0.dll")) {
         $s = Join-Path $msysBin $dll
         if (Test-Path $s) { Copy-Item $s $qemuDst -Force }
+    }
+
+    # Transitively bundle any additional non-OS runtime DLLs required by QEMU from MSYS2
+    $verifyPe = Join-Path $RepoRoot "tools\verify_pe_deps.py"
+    if ((Test-Path $verifyPe) -and (Test-Path $msysBin)) {
+        $pyStage = Join-Path $ResDir "python\python.exe"
+        if (-not (Test-Path $pyStage)) {
+            $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+            if ($pyCmd) { $pyStage = $pyCmd.Source }
+        }
+        if ($pyStage -and (Test-Path $pyStage)) {
+            $roots = @("qemu-system-aarch64.exe")
+            if (Test-Path (Join-Path $qemuDst "rutabaga_gfx_ffi.dll")) { $roots += "rutabaga_gfx_ffi.dll" }
+            if (Test-Path (Join-Path $qemuDst "qemu-img.exe")) { $roots += "qemu-img.exe" }
+            & $pyStage $verifyPe --copy-from $msysBin $qemuDst @roots
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Failed to resolve/verify QEMU runtime DLL dependencies from $msysBin"
+                exit 1
+            }
+        }
     }
 
     # QEMU data dir (share\qemu: ROMs + keymaps + dtb + firmware)

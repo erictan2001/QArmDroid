@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from collections import deque
 import os
+import shutil
 import struct
 import sys
 
@@ -188,7 +189,11 @@ def get_pe_imports(path: str) -> list[str]:
     return dlls
 
 
-def verify_directory(directory: str, roots: list[str]) -> list[str]:
+def verify_directory(
+    directory: str,
+    roots: list[str],
+    copy_from: list[str] | None = None,
+) -> list[str]:
     if not os.path.isdir(directory):
         return [f"Directory does not exist: {directory}"]
 
@@ -197,6 +202,17 @@ def verify_directory(directory: str, roots: list[str]) -> list[str]:
         for fn in os.listdir(directory)
         if os.path.isfile(os.path.join(directory, fn))
     }
+
+    search_maps: list[dict[str, str]] = []
+    for src_dir in copy_from or []:
+        if src_dir and os.path.isdir(src_dir):
+            search_maps.append(
+                {
+                    fn.lower(): os.path.join(src_dir, fn)
+                    for fn in os.listdir(src_dir)
+                    if os.path.isfile(os.path.join(src_dir, fn))
+                }
+            )
 
     errors: list[str] = []
     queue: deque[str] = deque()
@@ -231,9 +247,22 @@ def verify_directory(directory: str, roots: list[str]) -> list[str]:
                     visited.add(low)
                     queue.append(present[low])
             elif not is_windows_os_dll(dll):
-                errors.append(
-                    f"{bin_name} imports unbundled non-OS DLL: {dll}"
-                )
+                copied = False
+                for smap in search_maps:
+                    if low in smap:
+                        src_path = smap[low]
+                        dst_path = os.path.join(directory, os.path.basename(src_path))
+                        shutil.copy2(src_path, dst_path)
+                        print(f"  [verify_pe_deps] bundled transitive DLL: {os.path.basename(src_path)} (from {os.path.dirname(src_path)})")
+                        present[low] = dst_path
+                        visited.add(low)
+                        queue.append(dst_path)
+                        copied = True
+                        break
+                if not copied:
+                    errors.append(
+                        f"{bin_name} imports unbundled non-OS DLL: {dll}"
+                    )
 
     return errors
 
@@ -246,9 +275,15 @@ def main() -> int:
         nargs="+",
         help="Root executable/DLL filenames inside directory to verify transitively",
     )
+    parser.add_argument(
+        "--copy-from",
+        action="append",
+        default=[],
+        help="Optional directory (e.g. MSYS2 clangarm64/bin) to copy missing transitive non-OS DLLs from before verifying",
+    )
     args = parser.parse_args()
 
-    errors = verify_directory(args.directory, args.roots)
+    errors = verify_directory(args.directory, args.roots, copy_from=args.copy_from)
     if errors:
         print("PE dependency verification FAILED:", file=sys.stderr)
         for err in errors:
