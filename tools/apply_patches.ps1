@@ -102,6 +102,13 @@ if (Test-Patched $QemuDir "renderer-features" "hw\display\virtio-gpu-rutabaga.c"
     Apply-GitPatch $QemuDir $qemuPatch "qemu"
 }
 
+$qemuSetjmpPatch = Join-Path $PatchRoot "qemu\0002-windows-arm64-setjmpex.patch"
+if (Test-Patched $QemuDir "_setjmpex(env, NULL)" "include\system\os-win32.h") {
+    Write-Host "[qemu-setjmpex] already patched (_setjmpex present) - skipping." -ForegroundColor DarkGray
+} else {
+    Apply-GitPatch $QemuDir $qemuSetjmpPatch "qemu-setjmpex"
+}
+
 # --------------------------------------------------------- gfxstream ------ #
 Write-Host "== gfxstream patches ==" -ForegroundColor Cyan
 $gfxPatch  = Join-Path $PatchRoot "gfxstream\0001-windows-bincompat.patch"
